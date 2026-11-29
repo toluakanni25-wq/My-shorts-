@@ -1,0 +1,31 @@
+name: Join video
+on: workflow_dispatch
+permissions:
+  actions: read
+  contents: read
+jobs:
+  join:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q gta_school_short_v6.zip -d proj
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Download the 8 parts from the last render run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ID=$(gh run list --workflow render.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+          echo "Using run $ID"
+          gh run download $ID --pattern 'part-*' --dir parts
+      - name: Join parts and add the voice
+        run: |
+          for i in 0 1 2 3 4 5 6 7; do
+            f=$(find parts -name "part_$i.mp4" | head -n 1)
+            echo "file '$PWD/$f'" >> list.txt
+          done
+          cat list.txt
+          ffmpeg -y -f concat -safe 0 -i list.txt -i proj/public/02_gta_school/voice.wav -c:v copy -c:a aac -b:a 192k -shortest final.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: final-video
+          path: final.mp4
