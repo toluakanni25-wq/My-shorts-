@@ -1,0 +1,50 @@
+name: Render Blood Falls
+on: workflow_dispatch
+env:
+  VIDEO: 03_blood_falls
+  REMOTION_LOOK: full
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: unzip -q blood_falls_v6.zip -d proj
+      - run: npm install --no-audit --no-fund
+        working-directory: proj
+      - name: Render part ${{ matrix.part }}
+        working-directory: proj
+        run: |
+          S=$(( ${{ matrix.part }} * 264 )); E=$(( S + 263 ))
+          if [ "${{ matrix.part }}" = "7" ]; then E=2110; fi
+          npx remotion render src/index.ts Video out/part_${{ matrix.part }}.mp4 --frames=$S-$E --muted --gl=swangle --crf=18 --timeout=300000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-${{ matrix.part }}
+          path: proj/out/part_${{ matrix.part }}.mp4
+  join:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q blood_falls_v6.zip -d proj
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+          pattern: part-*
+          merge-multiple: true
+      - name: Join parts and add the voice
+        run: |
+          for i in 0 1 2 3 4 5 6 7; do echo "file '$PWD/parts/part_$i.mp4'" >> list.txt; done
+          ffmpeg -y -f concat -safe 0 -i list.txt -i proj/public/03_blood_falls/voice.wav -c:v copy -c:a aac -b:a 192k -shortest final.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: final-video
+          path: final.mp4
